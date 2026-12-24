@@ -1,8 +1,10 @@
-# Rewards NFC Display 2.22.0 (version code 55)
+# Rewards NFC Display 2.22.1 (version code 56)
 
-- Simplified native kiosk: one server-owned customer region, no stacked native Scan here/tutorial/NFC tiles, and the guarded Take payment action at the bottom. Confirmed check-in feedback and finite confetti replace the same customer region; personal text clears on interruption and idle.
-- External supported HID scanner and NFC are the default. Built-in camera check-in is optional and off by default, including after upgrade. Enable it in Settings and choose Save & launch display. Returning to an older display honors saved camera revocation; disabled mode does not discover/request/start/decode the camera or grant WebView camera access. Store/login QR setup is unchanged.
-- Preserves exact confirmed Trails-handle parsing, response capture/authentication, process-owned HID framing, financial-operation locks, payment/recovery and existing server routes.
+- Fixes login with BTCPay Server 2.5.1 login QR codes. Modern codes stay in the URL fragment and use BTCPay's own anti-forgery-protected exchange and same-session account-confirmation page, instead of the obsolete GET login-code route.
+- After scanning, confirm the displayed account and tap **Sign in with login code** in BTCPay. This is a button, not another QR scan; the optional built-in customer camera setting can remain off. The native Settings QR scanner is unchanged.
+- Preserves legacy login QR/raw-code handling for older servers. No automatic fallback or replay is attempted: a modern server requires a fresh modern login QR, not an old/raw code.
+- Keeps HTTPS/same-origin validation, a locally constructed Store display return target, consume-once in-memory handoff, WebView cookie continuity, no-cache login exchange and history cleanup before rewards capability checks. Process interruption requires a fresh scan; no login code is saved to preferences, Intents or saved state.
+- No changes to check-in, NFC/HID, optional customer camera, payment, server routes or signing/publishing automation.
 
 ## Companion backend requirement
 

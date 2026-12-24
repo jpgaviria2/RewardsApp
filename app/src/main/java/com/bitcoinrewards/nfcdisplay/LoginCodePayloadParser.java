@@ -4,8 +4,6 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 
 /** Parses login-code QR data without trusting QR-provided navigation targets. */
 final class LoginCodePayloadParser {
@@ -15,9 +13,14 @@ final class LoginCodePayloadParser {
     static final class ParsedPayload {
         final String origin;
         final String loginCode;
+        final boolean legacy;
         ParsedPayload(String origin, String loginCode) {
+            this(origin, loginCode, false);
+        }
+        ParsedPayload(String origin, String loginCode, boolean legacy) {
             this.origin = origin;
             this.loginCode = loginCode;
+            this.legacy = legacy;
         }
     }
 
@@ -29,14 +32,22 @@ final class LoginCodePayloadParser {
         String configured = cleanConfiguredOrigin(configuredOrigin);
         String origin;
         String code;
+        boolean legacy = true;
 
         if (looksLikeUrl(value)) {
             URI uri = parseHttpsUri(value);
-            if (uri.getRawFragment() != null) throw invalid();
-            String path = uri.getPath() == null ? "" : uri.getPath();
+            String path = uri.getRawPath() == null ? "" : uri.getRawPath();
             if (!("/login".equalsIgnoreCase(path) || "/login/code".equalsIgnoreCase(path))) throw invalid();
             origin = origin(uri);
-            code = singleQueryValue(uri.getRawQuery(), "loginCode");
+            if (uri.getRawFragment() != null) {
+                // BTCPay 2.5.1: the secret is a fragment, never part of the HTTP GET.
+                if (!"/login/code".equals(path)) throw invalid();
+                validateReturnQuery(uri.getRawQuery());
+                code = exactField(uri.getRawFragment(), "loginCode");
+                legacy = false;
+            } else {
+                code = legacyQueryCode(uri.getRawQuery());
+            }
         } else if (value.indexOf(';') >= 0) {
             String[] parts = value.split(";", 3);
             if (parts.length < 2) throw invalid();
@@ -52,7 +63,7 @@ final class LoginCodePayloadParser {
 
         validateCode(code);
         if (!configured.isEmpty() && !ApiOrigin.sameOrigin(configured, origin)) throw invalid();
-        return new ParsedPayload(origin, code);
+        return new ParsedPayload(origin, code, legacy);
     }
 
     static String buildTrustedLoginUrl(ParsedPayload payload, String displayUrl) {
@@ -60,42 +71,47 @@ final class LoginCodePayloadParser {
         URI display = parseHttpsUri(displayUrl);
         String returnPath = display.getRawPath();
         if (returnPath == null || returnPath.isEmpty() || display.getRawQuery() != null || display.getRawFragment() != null) throw invalid();
-        return payload.origin + "/login?LoginCode=" + encode(payload.loginCode) + "&returnUrl=" + encode(returnPath);
+        validateCode(payload.loginCode);
+        // Legacy QR/raw inputs retain the pre-2.5 server confirmation route. Never auto-fallback or replay.
+        if (payload.legacy) return payload.origin + "/login?LoginCode=" + encode(payload.loginCode) + "&returnUrl=" + encode(returnPath);
+        return payload.origin + "/login/code?returnUrl=" + encode(returnPath) + "#loginCode=" + encode(payload.loginCode);
     }
 
     static boolean isTrustedLoginUrl(String loginUrl, String configuredOrigin, String displayUrl) {
         try {
             if (loginUrl == null || loginUrl.length() > MAX_PAYLOAD || !ApiOrigin.sameOrigin(configuredOrigin, loginUrl)) return false;
             URI uri = parseHttpsUri(loginUrl);
-            if (!"/login".equalsIgnoreCase(uri.getPath()) || uri.getRawFragment() != null) return false;
-            TrustedQuery query = parseExactTrustedQuery(uri.getRawQuery());
-            validateCode(query.loginCode);
+            if ("/login".equals(uri.getRawPath()) && uri.getRawFragment() == null) {
+                String[] fields = uri.getRawQuery() == null ? new String[0] : uri.getRawQuery().split("&", -1);
+                if (fields.length != 2) return false;
+                String legacyCode = exactField(fields[0], "LoginCode");
+                exactField(fields[1], "returnUrl");
+                return buildTrustedLoginUrl(new ParsedPayload(origin(uri), legacyCode, true), displayUrl).equals(loginUrl);
+            }
+            if (!"/login/code".equals(uri.getRawPath())) return false;
+            String code = exactField(uri.getRawFragment(), "loginCode");
+            validateCode(code);
+            String returnUrl = exactField(uri.getRawQuery(), "returnUrl");
             URI display = parseHttpsUri(displayUrl);
             return ApiOrigin.sameOrigin(configuredOrigin, displayUrl) && display.getRawQuery() == null && display.getRawFragment() == null
-                && display.getRawPath().equals(query.returnUrl);
+                && display.getRawPath().equals(returnUrl)
+                && buildTrustedLoginUrl(new ParsedPayload(origin(uri), code), displayUrl).equals(loginUrl);
         } catch (Exception e) {
             return false;
         }
     }
 
-    private static TrustedQuery parseExactTrustedQuery(String rawQuery) {
-        if (rawQuery == null) throw invalid();
-        String loginCode = null;
-        String returnUrl = null;
-        String[] fields = rawQuery.split("&", -1);
-        if (fields.length != 2) throw invalid();
-        String[] expectedKeys = {"LoginCode", "returnUrl"};
-        String[] values = new String[2];
-        for (int i = 0; i < fields.length; i++) {
-            String field = fields[i];
-            int at = field.indexOf('=');
-            if (at <= 0 || at == field.length() - 1 || !expectedKeys[i].equals(field.substring(0, at))) throw invalid();
-            values[i] = decode(field.substring(at + 1));
-            if (values[i].isEmpty()) throw invalid();
-        }
-        loginCode = values[0];
-        returnUrl = values[1];
-        return new TrustedQuery(loginCode, returnUrl);
+    private static String exactField(String raw, String expectedKey) {
+        if (raw == null || raw.indexOf('&') >= 0) throw invalid();
+        int at = raw.indexOf('=');
+        if (at <= 0 || !expectedKey.equals(raw.substring(0, at))) throw invalid();
+        String value = decode(raw.substring(at + 1));
+        if (value.isEmpty()) throw invalid();
+        return value;
+    }
+
+    private static void validateReturnQuery(String rawQuery) {
+        if (rawQuery != null) exactField(rawQuery, "returnUrl");
     }
 
     private static String cleanConfiguredOrigin(String configuredOrigin) {
@@ -125,20 +141,28 @@ final class LoginCodePayloadParser {
         return ApiOrigin.requireConfigured("https://" + uri.getHost()).toString();
     }
 
-    private static String singleQueryValue(String rawQuery, String wanted) {
+    private static String legacyQueryCode(String rawQuery) {
         if (rawQuery == null) throw invalid();
-        List<String> values = new ArrayList<>();
+        String code = null;
+        boolean hasReturn = false;
         for (String item : rawQuery.split("&", -1)) {
             int at = item.indexOf('=');
-            String key = decode(at < 0 ? item : item.substring(0, at));
-            if (wanted.equalsIgnoreCase(key)) values.add(decode(at < 0 ? "" : item.substring(at + 1)));
+            if (at <= 0 || at == item.length() - 1) throw invalid();
+            String key = decode(item.substring(0, at));
+            String value = decode(item.substring(at + 1));
+            if ("loginCode".equalsIgnoreCase(key) && code == null) code = value;
+            else if ("returnUrl".equalsIgnoreCase(key) && !hasReturn) hasReturn = true;
+            else throw invalid();
         }
-        if (values.size() != 1) throw invalid();
-        return values.get(0);
+        if (code == null) throw invalid();
+        return code;
     }
 
     private static void validateCode(String code) {
-        if (code == null || code.isEmpty() || code.length() > MAX_CODE || code.indexOf('\r') >= 0 || code.indexOf('\n') >= 0) throw invalid();
+        if (code == null || code.isEmpty() || code.length() > MAX_CODE) throw invalid();
+        for (int i = 0; i < code.length(); i++) {
+            if (Character.isISOControl(code.charAt(i))) throw invalid();
+        }
     }
 
     private static boolean looksLikeUrl(String value) {
@@ -168,16 +192,6 @@ final class LoginCodePayloadParser {
 
     private static IllegalArgumentException invalid() {
         return new IllegalArgumentException("Invalid BTCPay login code payload");
-    }
-
-    private static final class TrustedQuery {
-        final String loginCode;
-        final String returnUrl;
-
-        TrustedQuery(String loginCode, String returnUrl) {
-            this.loginCode = loginCode;
-            this.returnUrl = returnUrl;
-        }
     }
 
     private LoginCodePayloadParser() { }
