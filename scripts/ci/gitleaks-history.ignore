@@ -1,2 +1,4 @@
 # Exact historical fingerprint; rationale documented in docs/CI-CD.md.
 58ff52c80706b912da7649e3a881ef3ff626556b:app/src/main/java/com/bitcoinrewards/nfcdisplay/RewardsScanCoordinator.java:generic-api-key:92
+# Documentation-only parser rejection list, not a credential; see docs/CI-CD.md.
+7fab83a6ef3a44242a29ecb8d87168d6b299b9fd:docs/BTCPAY-LOGIN-COMPATIBILITY.md:generic-api-key:29
