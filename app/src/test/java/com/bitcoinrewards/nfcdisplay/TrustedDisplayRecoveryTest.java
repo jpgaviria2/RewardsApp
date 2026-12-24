@@ -98,6 +98,10 @@ public class TrustedDisplayRecoveryTest {
         TrustedDisplayRecovery recovery = recovery(scheduler, loads);
 
         assertFalse(recovery.onTransientMainFrameFailure(LOGIN));
+        String modernLogin = LoginCodePayloadParser.buildTrustedLoginUrl(
+            LoginCodePayloadParser.parse("https://btcpay.example/login/code#loginCode=consume-once-secret", "https://btcpay.example"), DISPLAY);
+        assertFalse(recovery.onTransientMainFrameFailure(modernLogin));
+        assertFalse(recovery.onTransientMainFrameFailure("https://btcpay.example/login/code?returnUrl=%2F"));
         assertTrue(scheduler.entries.isEmpty());
         assertTrue(recovery.onTransientMainFrameFailure(DISPLAY));
         scheduler.runLast();

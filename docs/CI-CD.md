@@ -35,11 +35,13 @@ Reports, XML and debug APK are retained 14 days even after failure (if produced)
 Sanitized secret finding locations are retained 7 days. Raw secret reports/logs
 are temporary, never printed or uploaded. Gitleaks defaults are extended, not
 replaced by homemade credential regexes. It scans all fetched reachable history,
-not ignored workstation `.secrets/` or generated APKs. A single exact immutable
-historical false-positive fingerprint is documented in
-`scripts/ci/gitleaks-history.ignore`: a Java preference-key name at commit
-`58ff52c80706b912da7649e3a881ef3ff626556b`, not a credential. Never add a real
-credential to that file: revoke/rotate it and address history separately.
+not ignored workstation `.secrets/` or generated APKs. Exact immutable historical
+false-positive fingerprints are documented in `scripts/ci/gitleaks-history.ignore`:
+a Java preference-key name at commit `58ff52c80706b912da7649e3a881ef3ff626556b`,
+and the prose parser-rejection list at line 29 of `docs/BTCPAY-LOGIN-COMPATIBILITY.md`
+in commit `7fab83a6ef3a44242a29ecb8d87168d6b299b9fd`. Neither is a credential.
+These are commit/file/rule-specific exceptions, not path or rule exclusions.
+Never add a real credential to that file: revoke/rotate it and address history separately.
 
 `feature-scope.py` is a temporary merchant-collection allowlist applied to PRs
 whose head branch is `feature/merchant-collection`. It permits only the explicit

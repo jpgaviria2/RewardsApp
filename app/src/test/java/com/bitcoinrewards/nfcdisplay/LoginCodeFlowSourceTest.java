@@ -17,6 +17,9 @@ public class LoginCodeFlowSourceTest {
         assertTrue(layout.contains("@+id/btn_scan_login_code"));
         assertTrue(layout.contains("Scan BTCPay login QR"));
         assertTrue(layout.contains("@+id/btn_save_scanner"));
+        assertTrue(layout.contains("confirm the displayed account and tap Sign in with login code"));
+        assertTrue(layout.contains("This is a button, not another scan"));
+        assertTrue(layout.contains("optional built-in customer camera scanning can stay off"));
         assertTrue(settings.contains("new Intent(this, LoginCodeScanActivity.class)"));
         assertTrue(settings.contains("scan.putExtra(LoginCodeScanActivity.EXTRA_STORE_QR_MODE, true)"));
         assertTrue(settings.contains("StoreQrPayloadParser.parse(rawStore)"));
